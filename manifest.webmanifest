@@ -1,0 +1,2 @@
+{"name":"Cube Lab - Rubik's cube solver","short_name":"Cube Lab","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#14161b","theme_color":"#14161b",
+"icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"},{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"maskable"}]}
