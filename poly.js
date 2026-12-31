@@ -76,7 +76,18 @@ function megaminx(){
   return make({name:'megaminx',faces:N.map((n,i)=>({n,d:1,color:i})),cuts:N.map(n=>({n,d:.8})),
     moves:N.map((n,i)=>({name:'ABCDEFGHIJKL'[i],n,min:.8,ang:-2*Math.PI/5,order:5})),colors:MEGA,size:1.65,view:[-.3,.6]});
 }
-const DEFS={pyraminx,skewb,megaminx,c123:()=>cuboid('c123',3,2,1),c223:()=>cuboid('c223',2,3,2),c233:()=>cuboid('c233',3,2,3),c133:()=>cuboid('c133',3,1,3)};
+/* kilominx: a megaminx with corners only; each kite stands for one megaminx corner sticker */
+function kilominx(){
+  const P=get('megaminx'),sig=i=>P.moves.filter(m=>m.p===1&&m.sel.includes(i)).length;
+  const corner=P.stickers.map((_,i)=>sig(i)===3),st=[],mc=[];
+  P.def.faces.forEach(f=>{const v=faceFromPlanes(f.n,f.d,P.def.faces),o=centroid(v),mid=(a,b)=>mul(add(a,b),.5);
+    v.forEach((a,i)=>{const poly=[a,mid(a,v[(i+1)%5]),o,mid(v[(i+4)%5],a)],c=centroid(poly);st.push({poly,c,n:f.n,color:f.color});
+      let best=-1,bd=1e9;P.stickers.forEach((t,j)=>{if(!corner[j]||t.color!==f.color)return;const d=Math.hypot(...sub(t.c,a));if(d<bd){bd=d;best=j}});mc.push(best)})});
+  const back=new Map(mc.map((j,k)=>[j,k]));
+  const moves=P.moves.map(m=>{const sel=[],dest=Int16Array.from(st.keys()),turned=new Set(m.sel);mc.forEach((j,k)=>{if(!turned.has(j))return;sel.push(k);dest[k]=back.get(m.dest[j])});return {...m,sel,dest}});
+  return {name:'kilominx',stickers:st,moves,colors:P.colors,view:P.view,size:P.size,def:P.def,mc};
+}
+const DEFS={pyraminx,skewb,megaminx,kilominx,c123:()=>cuboid('c123',3,2,1),c223:()=>cuboid('c223',2,3,2),c233:()=>cuboid('c233',3,2,3),c133:()=>cuboid('c133',3,1,3)};
 const cache={};const get=k=>cache[k]||(cache[k]=DEFS[k]());
 
 /* ---------- optimal search from both ends ---------- */
@@ -108,26 +119,13 @@ function megaLib(){
   const run=seq=>seq.reduce((a,i)=>then(a,M[i]),ident);
   const moved=a=>{const o=[];for(let i=0;i<n;i++)if(a[i]!==i)o.push(i);return o};
   const quarter=M.map((m,i)=>i).filter(i=>M[i].p===1||M[i].p===4);
+  /* one edge cycle and one corner cycle, found once by computer search; every other cycle is built from these */
   const base={};
-  const tryComm=(A,pa,z)=>{
-    const B=M[z],inA=new Int16Array(n);for(let i=0;i<n;i++)inA[pa[i]]=i;
-    /* quick test: exactly one piece of the turned face is disturbed by A */
-    let hit=0;for(const i of B.sel){if(pa[i]!==i)hit++;if(hit>3)return}
-    if(hit!==3&&hit!==2)return;
-    const seq=[...A,z,...inverseSeq(A),B.inv],p=run(seq),mv=moved(p);
-    const k=mv.length===9&&mv.every(i=>kind[i]===3)?3:mv.length===6&&mv.every(i=>kind[i]===2)?2:0;
-    if(!k||base[k])return;
-    if(new Set(mv.map(i=>sigs[i])).size!==3)return;
-    const x=mv[0],y=p[x],zz=p[y];if(p[zz]!==x)return;
-    base[k]={t:[x,y,zz],seq};
-  };
-  const dfs=(A,pa,len)=>{
-    if(base[2]&&base[3])return;
-    if(len===0){for(const z of quarter)tryComm(A,pa,z);return}
-    for(const i of quarter){if(A.length&&M[A[A.length-1]].base===M[i].base)continue;A.push(i);dfs(A,then(pa,M[i]),len-1);A.pop();if(base[2]&&base[3])return}
-  };
-  for(let len=1;len<=5&&!(base[2]&&base[3]);len++)dfs([],ident,len);
-  if(!base[2]||!base[3])throw new Error('no base cycles');
+  for(const [k,seq] of [[2,[0,27,4,3,24,8,27,0,7,24,3,11]],[3,[0,4,3,16,0,7,3,19]]]){
+    const p=run(seq),mv=moved(p),x=mv[0],y=p[x],z=p[y];
+    if(mv.length!==3*k||p[z]!==x||mv.some(i=>kind[i]!==k))throw new Error('megaminx cycle '+k);
+    base[k]={t:[x,y,z],seq};
+  }
   const tables={};
   for(const k of [2,3]){
     const table=new Map(),q=[];
@@ -138,7 +136,7 @@ function megaLib(){
   }
   return LIB={tables,sigs,kind};
 }
-function solveMega(state){
+function solveMega(state,bands,marks){
   const P=get('megaminx'),{tables,sigs,kind}=megaLib(),n=P.stickers.length,out=[];
   const solved=solvedState(P);
   /* identity of each sticker from the colours of its piece */
@@ -150,11 +148,11 @@ function solveMega(state){
   const run=seq=>{for(const i of seq){applyMove(P,s,i);out.push(i)}read()};
   const run0=seq=>seq.reduce((a,i)=>a.map(j=>P.moves[i].dest[j]),Int16Array.from({length:n},(_,i)=>i));
   const look=(k,a,b,c)=>{const m=Math.min(a,b,c),key=m===a?a*65536+b*256+c:m===b?b*65536+c*256+a:c*65536+a*256+b;return tables[k].table.get(key)};
-  for(const k of [3,2]){
-    const pos=[...Array(n).keys()].filter(i=>kind[i]===k);
-    const done=new Set();
+  const done=new Set(),of=k=>[...Array(n).keys()].filter(i=>kind[i]===k);
+  const place=(k,keep)=>{
+    const pos=of(k);
     for(const g of Object.values(groups)){
-      if(g.length!==k)continue;const t=g[0];
+      if(g.length!==k||!keep(g))continue;const t=g[0];
       let at=pos.find(i=>perm[i]===t);
       if(at!==t){
         const others=()=>{const free=pos.filter(i=>!done.has(sigs[i])&&sigs[i]!==sigs[t]&&sigs[i]!==sigs[at]);return free.sort((a,b)=>(perm[b]!==b)-(perm[a]!==a))};
@@ -167,6 +165,12 @@ function solveMega(state){
       }
       done.add(sigs[t]);
     }
+  };
+  /* with bands, place pieces layer by layer and note where each layer ends */
+  if(bands)bands.forEach(b=>{for(const k of [2,3])place(k,b);marks.push(out.length)});
+  else for(const k of [3,2])place(k,()=>true);
+  for(const k of [3,2]){
+    const pos=of(k);
     /* leftovers (twisted or flipped pieces): two more cycles */
     for(let guard=0;guard<12;guard++){
       const bad=pos.filter(i=>perm[i]!==i);if(!bad.length)break;
@@ -186,6 +190,16 @@ function solveMega(state){
   if(s.some((v,i)=>v!==solved[i]))throw new Error('This colouring cannot exist on a real megaminx');
   return out;
 }
+/* the same pure cycles, ordered the way a person builds a megaminx: from the white face down */
+function layered(kind,state){
+  const M=get('megaminx');let s=Uint8Array.from(state);
+  if(kind==='kilominx'){const K=get(kind);s=solvedState(M);K.mc.forEach((j,k)=>s[j]=state[k])}
+  const y=g=>g.reduce((t,i)=>t+M.stickers[i].c[1],0)/g.length,bands=[.55,.25,0,-.25,-.55,-9].map((lo,i,a)=>g=>y(g)>lo&&y(g)<=(i?a[i-1]:9));
+  const marks=[],raw=solveMega(s,bands,marks),moves=[],stages=[];
+  const names=['White face','Upper sides','Upper middle','Lower middle','Lower sides','Last face','Fix the last few pieces'];
+  [...marks,raw.length].reduce((from,to,i)=>{const part=tidy(M,raw.slice(from,to));if(part.length){stages.push({name:names[i],help:i<6?'Pieces are placed one at a time with sequences that leave the rest alone.':'Twisted or swapped leftovers.',from:moves.length,to:moves.length+part.length});moves.push(...part)}return to},0);
+  return {moves,stages};
+}
 /* cancel repeated turns of the same axis */
 function tidy(P,seq){const out=[];for(const i of seq){const m=P.moves[i],l=out.length?P.moves[out[out.length-1]]:null;
   if(l&&l.base===m.base){out.pop();const order=P.def.moves[m.base].order,p=(l.p+m.p)%order;if(p)out.push(P.moves.findIndex(x=>x.base===m.base&&x.p===p))}else out.push(i)}return out}
@@ -204,6 +218,7 @@ function solve(kind,state){
   if(cnt(s)!==cnt(goal))throw new Error('Some colour appears too many or too few times');
   let out;
   if(kind==='megaminx')out=solveMega(s);
+  else if(kind==='kilominx'){const M=get('megaminx'),t=solvedState(M);P.mc.forEach((j,k)=>t[j]=s[k]);out=solveMega(t)}
   else if(kind==='c233')out=solveDomino(P,s);
   else if(kind==='pyraminx'){
     const tipIds=new Set(P.moves.filter(m=>m.tip).flatMap(m=>m.sel)),mask=[...s.keys()].filter(i=>!tipIds.has(i));
@@ -219,7 +234,7 @@ function solve(kind,state){
   return out;
 }
 function scramble(kind,rnd=Math.random){
-  const P=get(kind),len={pyraminx:14,skewb:14,megaminx:70,c123:8,c223:16,c233:25,c133:12}[kind],out=[];let last=-1;
+  const P=get(kind),len={pyraminx:14,skewb:14,megaminx:70,kilominx:40,c123:8,c223:16,c233:25,c133:12}[kind],out=[];let last=-1;
   while(out.length<len){const i=(rnd()*P.moves.length)|0;if(P.moves[i].base===last)continue;last=P.moves[i].base;out.push(i)}
   return out;
 }
@@ -265,7 +280,29 @@ function sqTables(){
   const prune=t=>{const d=new Int8Array(80640).fill(-1);d[0]=0;let q=[0];for(let n=1;q.length;n++){const nx=[];for(const x of q){const p=x>>1,f=x&1;for(let j=0;j<nm;j++){const y=t[p*nm+j]*2+(f^macros[j].f);if(d[y]<0){d[y]=n;nx.push(y)}}}q=nx}return d};
   return SQ={dist,key,macros,nm,ct,et,cd:prune(ct),ed:prune(et),index,cpos,epos,cid,eid};
 }
-function sqSolve(state){
+let EDGE=null;
+function edgeTable(){
+  if(EDGE)return EDGE;
+  const {macros,index}=sqTables(),I=[0,1,2,3,4,5,6,7];
+  const then=(p,m)=>m.map(x=>p[x]),inv=p=>{const o=[];p.forEach((v,i)=>o[v]=i);return o};
+  /* two short words that move the corners the same way, one played forwards and one backwards, leave corners alone */
+  const first=new Map(),gens=new Map();let front=[{c:I,e:I,f:0,word:[]}];
+  for(let len=0;len<=4;len++){const next=[];
+    for(const w of front){const k=index(w.c),o=first.get(k);
+      if(!o)first.set(k,w);
+      else{const e=then(w.e,inv(o.e)),f=w.f^o.f,id=index(e)*2+f;if(id&&!gens.has(id))gens.set(id,{e,f,a:w.word,b:o.word})}
+      if(len<4)for(let j=0;j<macros.length;j++){const m=macros[j];next.push({c:then(w.c,m.c),e:then(w.e,m.e),f:w.f^m.f,word:[...w.word,j]})}}
+    front=next}
+  const seq=word=>word.flatMap(j=>macros[j].seq),back=s=>s.slice().reverse().map(m=>m.s?m:{l:m.l,k:-m.k});
+  const list=[...gens.values()].sort((x,y)=>x.a.length+x.b.length-y.a.length-y.b.length).slice(0,120).map(g=>({e:g.e,f:g.f,inv:inv(g.e),moves:[...seq(g.a),...back(seq(g.b))]}));
+  const perm=r=>{const d=[];for(let k=1;k<=8;k++){d.unshift(r%k);r=(r/k)|0}const pool=I.slice();return d.map(j=>pool.splice(j,1)[0])};
+  /* search backwards from solved, remembering the step that leads home */
+  const home=new Array(80640).fill(null);home[0]={};let q=[0];
+  while(q.length){const next=[];for(const x of q){const P=perm(x>>1);for(const g of list){const prev=index(then(P,g.inv))*2+((x&1)^g.f);if(!home[prev]){home[prev]={moves:g.moves,to:x};next.push(prev)}}}q=next}
+  return EDGE={home,gens:list.length};
+}
+function edgeMoves(e,f){const {home}=edgeTable(),out=[];let x=e*2+f;while(x){const h=home[x];if(!h)throw new Error('Square-1 edge search failed');out.push(...h.moves);x=h.to}return out}
+function sqSolve(state,teach){
   const T=sqTables();let s=state.slice();const out=[];
   const push=m=>{if(m.s&&!canSlice(s))throw new Error('illegal slice');s=sqApply(s,m);out.push(m)};
   for(let guard=0;guard<40&&!(shapeKey(s)===shapeKey(sqSolved())&&!sqParity(s)&&canSlice(s));guard++){
@@ -284,15 +321,23 @@ function sqSolve(state){
   const path=[];const {nm,ct,et,cd,ed,macros}=T;
   const dfs=(c,e,f,left,last)=>{if(!left)return !c&&!e&&!f;
     for(let j=0;j<nm;j++){if(j===last&&j>=6)continue;const a=ct[c*nm+j],b=et[e*nm+j],g=f^macros[j].f;if(cd[a*2+g]>=left||ed[b*2+g]>=left)continue;path.push(j);if(dfs(a,b,g,left-1,j))return true;path.pop()}return false};
-  let ok=false;for(let d=Math.max(cd[cp*2+f],ed[ep*2+f]);d<40&&!ok;d++)ok=dfs(cp,ep,f,d,-1);
-  if(!ok)throw new Error('Square-1 search failed');
+  let cornersAt=0;
+  const finish=(c,e,f)=>{let ok=false;for(let d=Math.max(cd[c*2+f],ed[e*2+f]);d<40&&!ok;d++)ok=dfs(c,e,f,d,-1);if(!ok)throw new Error('Square-1 search failed')};
+  if(teach){ /* corners first, edges afterwards */
+    let c=cp,e=ep,g=f;const first=[];
+    const seek=left=>{if(cd[c*2+g]===0&&!c)return true;if(!left||cd[c*2+g]>left)return false;for(let j=0;j<nm;j++){const keep=[c,e,g];c=ct[keep[0]*nm+j];e=et[keep[1]*nm+j];g=keep[2]^macros[j].f;first.push(j);if(seek(left-1))return true;first.pop();[c,e,g]=keep}return false};
+    let d=0;while(!seek(d))d++;
+    for(const j of first)for(const m of macros[j].seq)push(m);cornersAt=out.length;
+    /* edges: a table of short sequences that leave every corner where it is, then walk it home */
+    for(const m of edgeMoves(e,g))push(m);
+  }else finish(cp,ep,f);
   for(const j of path)for(const m of macros[j].seq)push(m);
   if(s.join()!==sqSolved().join())throw new Error('Square-1 solve did not finish');
   /* merge turns of the same layer */
   const merged=[];let shape=0;
   const tidy=list=>{const r=[];let k=[0,0];const flush=()=>{for(const l of [0,1]){const v=nk((k[l]+120)%12);if(v)r.push({l,k:v})}k=[0,0]};for(const m of list){if(m.s){flush();r.push(m)}else k[m.l]+=m.k}flush();return r};
   const a=tidy(out.slice(0,mid)),all=tidy(out);
-  return {moves:all,split:Math.min(a.length,all.length)};
+  return {moves:all,split:Math.min(a.length,all.length),corners:teach?Math.max(a.length,Math.min(tidy(out.slice(0,cornersAt)).length,all.length)):0};
 }
 function sqScramble(rnd=Math.random){
   let s=sqSolved();const out=[];
@@ -303,6 +348,6 @@ function sqScramble(rnd=Math.random){
   return out;
 }
 const sqName=m=>m.s?'/':(m.l?'Bottom ':'Top ')+(m.k>0?'+':'')+m.k;
-G.Poly={get,solvedState,applyMove,solve,scramble,rotate,STD,
+G.Poly={layered,tidy,get,solvedState,applyMove,solve,scramble,rotate,STD,
   sq:{solved:sqSolved,apply:sqApply,canSlice,solve:sqSolve,scramble:sqScramble,name:sqName,isCorner,TOP,BOT,inverse:m=>m.s?m:{l:m.l,k:m.k===6?6:-m.k}}};
 })(typeof self!=='undefined'?self:globalThis);
