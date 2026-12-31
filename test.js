@@ -38,3 +38,31 @@ for(const t of ['roux','zz','petrus'])run(3,t,18);run(2,'ortega',24);
 for(const t of ['reduction','yau','hoya'])for(const N of [4,5,6,7,11,21])run(N,t,N>7?1:3);
 }
 console.log('everything passed');
+/* ---------- every OLL and PLL algorithm ---------- */
+{
+require('./algs.js');const A=globalThis.ALGS;
+const eff=alg=>{const s=C.solved(3);C.applyAll(s,3,C.inverse(C.parse(alg,3)));return C.normalize(s,3)};
+const f2l=s=>[1,2,4,5].every(f=>s.slice(f*9+3,f*9+9).every(v=>v===f))&&s.slice(27,36).every(v=>v===3);
+const turned=(s,k)=>{const t=s.slice();if(k)C.apply(t,3,{f:0,d:0,p:k});return t};
+const side=[1,2,4,5];
+const oll=s=>[0,1,2,3].map(k=>{const t=turned(s,k);return [...t.slice(0,9)].map(v=>+!v).join('')+side.map(f=>[0,1,2].map(i=>+!t[f*9+i]).join('')).join('')}).sort()[0];
+const pll=s=>{const out=[];for(let a=0;a<4;a++)for(let b=0;b<4;b++){const t=turned(s,b);out.push(side.map(f=>[0,1,2].map(i=>(side.indexOf(t[f*9+i])-a+4)%4).join('')).join(''))}return out.sort()[0]};
+if(!A.OLL.every(a=>f2l(eff(a)))||new Set(A.OLL.map(a=>oll(eff(a)))).size!==57)throw new Error('FAIL OLL');
+if(!A.PLL.every(([,a])=>{const s=eff(a);return f2l(s)&&s.slice(0,9).every(v=>v===0)})||new Set(A.PLL.map(([,a])=>pll(eff(a)))).size!==21)throw new Error('FAIL PLL');
+console.log('57 OLL and 21 PLL ok');
+}
+/* ---------- shape mods, clock, snake, kilominx and the step-by-step shape methods ---------- */
+{
+require('./poly.js');require('./extras.js');require('./teach.js');const E=globalThis.Extra;
+for(let n=0;n<40;n++){const s=E.modSolved();for(let i=0;i<40;i++){const slice=rnd()<.25;E.modApply(s,{f:rnd()*(slice?3:6)|0,d:slice?1:0,p:1+(rnd()*3|0)})}
+  for(const m of E.modSolve(s,n%8?'fast':'beginner').moves)E.modApply(s,m);if(s.some(v=>v))throw new Error('FAIL shape mod')}
+for(let n=0;n<200;n++){const s=new Array(18).fill(0);for(let i=0;i<30;i++)E.clockApply(s,{i:rnd()*14|0,k:1+(rnd()*11|0)});for(const m of E.clockSolve(s).moves)E.clockApply(s,m);if(s.some(v=>v))throw new Error('FAIL clock')}
+for(let n=0;n<60;n++){const s=E.snakeSolved();for(const m of E.snakeScramble(rnd))E.snakeApply(s,m);for(const m of E.snakeSolve(s).moves){E.snakeApply(s,m);if(!E.snakeFits(s))throw new Error('FAIL snake collision')}if(s.some(v=>v))throw new Error('FAIL snake')}
+console.log('shape mods, clock, snake ok');
+for(const k of ['kilominx','pyraminx','skewb','c123','c223','c133','c233','megaminx']){const P=Poly.get(k);
+  for(let i=0;i<(k==='megaminx'?5:10);i++){const s=Poly.solvedState(P);Poly.scramble(k,rnd).forEach(m=>Poly.applyMove(P,s,m));for(const m of Teach.solve(k,s).moves)Poly.applyMove(P,s,m);if(s.join()!==Poly.solvedState(P).join())throw new Error('FAIL teach '+k)}
+  console.log('step by step',k,'ok')}
+for(let i=0;i<15;i++){let s=Poly.sq.solved();for(const m of Poly.sq.scramble(rnd))s=Poly.sq.apply(s,m);for(const m of Poly.sq.solve(s,true).moves)s=Poly.sq.apply(s,m);if(s.join()!==Poly.sq.solved().join())throw new Error('FAIL teach sq1')}
+console.log('step by step sq1 ok');
+}
+console.log('every check passed');
