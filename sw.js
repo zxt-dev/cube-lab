@@ -1,4 +1,4 @@
-const V='cubelab-v1',FILES=['./','index.html','style.css','engine.js','worker.js','learn.js','app.js','manifest.webmanifest','icon.svg'];
+const V='cubelab-v2',FILES=['./','index.html','style.css','engine.js','poly.js','puzzles.js','scan.js','worker.js','learn.js','app.js','manifest.webmanifest','icon.svg'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('cubelab-')&&x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 /* network first so updates arrive, cache when offline */

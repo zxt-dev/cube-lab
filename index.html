@@ -29,12 +29,12 @@
     <div class="row"><button id="scramble">Scramble</button><button id="auto" class="primary">Auto-solve</button><button id="hint">Best hint</button></div>
     <div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button><button id="view">Reset view</button></div>
     <label class="line">Turn speed <input type="range" id="speed" min="0" max="9" value="3"><output id="speedv"></output></label>
-    <label class="line">Layer <select id="layer"></select></label>
+    <label class="line" id="layerline">Layer <select id="layer"></select></label>
     <div class="pad" id="pad"></div>
     <p class="note">Swipe on the cube to turn a layer. Drag the background to look around.</p>
   </section>
   <section id="tab-solve" class="tab" hidden>
-    <label class="line">Method <select id="method"><option value="fast">Shortest computer solve</option><option value="beginner">Beginner, layer by layer</option><option value="cfop">CFOP style (pairs)</option></select></label>
+    <label class="line">Method <select id="method"></select></label>
     <label class="line">Start with <select id="start"></select></label>
     <div class="row"><button id="solvego" class="primary">Show solution</button><button id="solvehint">Next step hint</button></div>
     <div id="steps"></div>
@@ -42,6 +42,7 @@
   </section>
   <section id="tab-paint" class="tab" hidden>
     <p class="note">Copy your real cube: pick a colour, tap stickers. Keep <b>white on top, green in front</b> (red on the right) while copying.</p>
+    <div class="row"><button id="scan-go">📷 Scan with camera</button></div>
     <div class="row" id="swatches"></div>
     <div class="row"><button id="pcheck" class="primary">Check &amp; solve</button><button id="preset">Reset to solved</button></div>
     <p class="note" id="paintmsg"></p>
@@ -58,9 +59,9 @@
     <label class="line">Theme <select id="theme"></select></label>
     <div class="row" id="pickers"></div>
     <label class="line"><input type="checkbox" id="metal"> Metallic shine</label>
-    <p class="note">Mirror cubes are in the puzzle menu at the top.</p>
+    <p class="note">Themes colour the cubes, skewb, pyraminx, Square-1 and cuboids.</p>
   </section>
 </main>
 <nav id="nav"><button data-t="play" class="on">Play</button><button data-t="solve">Solve</button><button data-t="paint">My cube</button><button data-t="timer">Timer</button><button data-t="learn">Learn</button><button data-t="style">Colours</button></nav>
-<script src="engine.js"></script><script src="learn.js"></script><script src="app.js"></script>
+<script src="engine.js"></script><script src="poly.js"></script><script src="puzzles.js"></script><script src="scan.js"></script><script src="learn.js"></script><script src="app.js"></script>
 </body></html>
