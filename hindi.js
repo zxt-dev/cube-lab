@@ -13,7 +13,7 @@ const T={'Scramble':'मिलाएँ नहीं, बिखेरें','Au
 'Vibration works on Android, not on iPhone.':'कंपन Android पर चलता है, iPhone पर नहीं।','Cubes':'क्यूब','Shapes and more':'आकार और अन्य','Install':'इंस्टॉल','▶ Play':'▶ चलाएँ','⏸ Pause':'⏸ रोकें',
 'Solving…':'हल निकाल रहे हैं…','Already solved':'पहले से हल है','Cube changed. Try again':'क्यूब बदल गया। फिर कोशिश करें','Nothing to undo':'वापस करने को कुछ नहीं','Nothing to redo':'दोहराने को कुछ नहीं','Solved':'हल हो गया',
 'Trainer: all OLL and PLL cases':'ट्रेनर: सभी OLL और PLL','Random case':'कोई भी केस','Show the moves':'चालें दिखाएँ','Start timer':'टाइमर शुरू','Stop':'रोकें','Mark learned':'सीख लिया','Unmark learned':'निशान हटाएँ','Only cases I have not learned':'सिर्फ़ वे जो नहीं सीखे',
-'Fold':'मोड़ें','Unfold':'वापस मोड़ें','Back to start':'शुरू पर लौटें','Flip over':'पलटें','Straighten':'सीधा करें','Split':'अलग करें','Two stars':'दो तारे','Cube':'क्यूब','Turning: +':'घुमाव: +','Turning: −':'घुमाव: −'};
+'Fold':'मोड़ें','360° spin':'360° घुमाव','Back view':'पीछे का नज़ारा','Unfold':'वापस मोड़ें','Back to start':'शुरू पर लौटें','Flip over':'पलटें','Straighten':'सीधा करें','Split':'अलग करें','Two stars':'दो तारे','Cube':'क्यूब','Turning: +':'घुमाव: +','Turning: −':'घुमाव: −'};
 T.Scramble='स्क्रैम्बल';
 document.documentElement.lang='hi';
 const one=n=>{const k=n.nodeValue.trim();if(Object.hasOwn(T,k))n.nodeValue=n.nodeValue.replace(k,T[k])};

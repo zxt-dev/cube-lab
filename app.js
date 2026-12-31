@@ -25,7 +25,7 @@ const U=Object.fromEntries(['V','P','ax','piv','ang','shine'].map(n=>[n,gl.getUn
 let mesh=null,dirty=true,yaw=-.65,pitch=.5,flagged=null,foldT=0,foldGoal=0;
 const upload=(k,d)=>{gl.bindBuffer(gl.ARRAY_BUFFER,attr[k].b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.DYNAMIC_DRAW)};
 function build(){
-  const M=Z.build(state,Z.colors(),Z.kind==='toy'?foldT:undefined);
+  const M=Z.build(state,Z.colors(),Z.kind==='toy'?foldT:Z.kind==='clock'?anim:undefined);
   upload(0,M.p);upload(1,M.n);upload(2,M.c);
   mesh={count:M.p.length/3,quads:M.quads,tags:M.tags};flagged=undefined;dirty=false;
 }
@@ -34,8 +34,18 @@ function flag(){
   upload(3,Float32Array.from(mesh.tags,t=>turns.length&&turns[0].has(t)?1:0));
   anim&&(anim.turn=turns[0]);
 }
-const mat=()=>{const cy=Math.cos(yaw),sy=Math.sin(yaw),cx=Math.cos(pitch),sx=Math.sin(pitch);
-  const m=[cy,sx*sy,-cx*sy,0, 0,cx,sx,0, sy,-sx*cy,cx*cy,0, 0,0,-11,1];
+/* orientation as three column vectors */
+const fromAngles=(y,p)=>{const cy=Math.cos(y),sy=Math.sin(y),cx=Math.cos(p),sx=Math.sin(p);return [[cy,sx*sy,-cx*sy],[0,cx,sx],[sy,-sx*cy,cx*cy]]};
+const aboutY=(o,a)=>o.map(([x,y,z])=>[x*Math.cos(a)+z*Math.sin(a),y,z*Math.cos(a)-x*Math.sin(a)]);
+const aboutX=(o,a)=>o.map(([x,y,z])=>[x,y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)]);
+let orient=fromAngles(-.65,.5),spin360=store.get('spin360',true),backView=store.get('backView',false);
+function resetView(){[yaw,pitch]=Z.view;orient=fromAngles(yaw,pitch)}
+function rotateView(dx,dy){
+  if(spin360)orient=aboutX(aboutY(orient,dx*.01),dy*.01);
+  else{yaw+=dx*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+dy*.01));orient=fromAngles(yaw,pitch)}
+}
+const mat=(o=orient)=>{
+  const m=[...o[0],0,...o[1],0,...o[2],0, 0,0,-11,1];
   if(!player||!player.rot)return m;
   /* turn the whole view so it matches how the method tells you to hold the cube */
   const R=Array(16).fill(0);R[15]=1;player.rot.forEach((old,pos)=>{for(let i=0;i<3;i++)for(let j=0;j<3;j++)R[j*4+i]+=C.NRM[pos][i]*C.NRM[old][j]/2});
@@ -44,8 +54,8 @@ let proj,view;
 function draw(){
   const d=Math.min(devicePixelRatio||1,2),w=cv.clientWidth*d|0,h=cv.clientHeight*d|0;
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-  if(dirty)build();
-  const half=Z.size,a=w/h,f=11/half*Math.min(1,a);
+  if(dirty||Z.kind==='clock'&&anim)build();
+  const half=Z.size,a=w/h,f=11/half*Math.min(1,a)*.9;
   proj=[f/a,0,0,0, 0,f,0,0, 0,0,-1.02,-1, 0,0,-.5,0];view=mat();
   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   flag();
@@ -54,6 +64,10 @@ function draw(){
   if(anim&&anim.turn){gl.uniform3fv(U.ax,anim.turn.axis);gl.uniform1f(U.ang,anim.angle*anim.turn.angle);gl.uniform3fv(U.piv,anim.turn.pivot||[0,0,0])}
   else{gl.uniform3fv(U.ax,[0,1,0]);gl.uniform1f(U.ang,0)}
   gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+  if(backView){const side=Math.min(cv.width,cv.height)*.34|0,x=cv.width-side,y=cv.height-side;
+    gl.enable(gl.SCISSOR_TEST);gl.scissor(x,y,side,side);gl.viewport(x,y,side,side);gl.clearColor(.13,.14,.18,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    const g=11/half*.95;gl.uniformMatrix4fv(U.P,false,[g,0,0,0, 0,g,0,0, 0,0,-1.02,-1, 0,0,-.5,0]);gl.uniformMatrix4fv(U.V,false,mat(aboutY(orient,Math.PI)));
+    gl.drawArrays(gl.TRIANGLES,0,mesh.count);gl.disable(gl.SCISSOR_TEST)}
 }
 /* ---------- move queue ---------- */
 const DUR=[900,650,450,300,200,130,80,40,0,0],LABEL=['very slow','slow','relaxed','normal','quick','fast','faster','very fast','instant steps','turbo'];
@@ -88,37 +102,75 @@ function pick(x,y){
     if(inside){const z=p.reduce((t,v)=>t+v[2],0)/p.length;if(z<bz){bz=z;best=qd}}}
   return best;
 }
-let drag=null;
-cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;drag={x,y,lx:x,ly:y,hit:anim||queue.length?null:pick(x,y),used:false,moved:false}};
-cv.onpointermove=e=>{
-  if(!drag)return;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,dx=x-drag.x,dy=y-drag.y;
-  if(Math.hypot(dx,dy)>10)drag.moved=true;
-  if(drag.hit&&tab!=='paint'&&(Z.kind==='cube'||Z.kind==='poly'||Z.kind==='mod')){
-    if(!drag.used&&Math.hypot(dx,dy)>18){drag.used=true;turnBySwipe(drag.hit,dx,dy)}
-  }else if(drag.moved){yaw+=(x-drag.lx)*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+(y-drag.ly)*.01))}
-  drag.lx=x;drag.ly=y;
-};
-cv.onpointerup=()=>{if(drag&&!drag.moved&&drag.hit&&Z.kind==='snake'&&tab!=='paint'){const j=Math.min(22,drag.hit.i);flush();userMove({j,k:1})}
-  else if(drag&&!drag.moved&&drag.hit&&tab==='paint'&&(Z.kind==='cube'||Z.kind==='poly')){state[drag.hit.i]=paint;dirty=true;version++;closePlayer();save();counts()}drag=null};
-cv.onpointercancel=()=>drag=null;
-function turnBySwipe(qd,dx,dy){
-  if(Z.kind==='mod'){const o=xf(qd.c);let best=null,score=0;
-    for(const t of Z.turns(qd)){const d=qd.c.map((v,k)=>v-t.pivot[k]),p=xf(Poly.rotate(d,t.axis,t.ang*.15).map((v,k)=>v+t.pivot[k])),vx=p[0]-o[0],vy=p[1]-o[1],l=Math.hypot(vx,vy);if(l<2)continue;
-      const sc=(vx*dx+vy*dy)/l/Math.hypot(dx,dy)+(t.m.d===0?.03:0);if(sc>score){score=sc;best=t.m}}
-    if(best)userMove(best);return}
-  if(Z.kind==='poly'){ /* pick the turn that would carry this sticker the way the finger went */
-    const o=xf(qd.c);let best=-1,score=0;
-    Z.Z.moves.forEach((m,i)=>{if(!m.sel.includes(qd.i)||m.p!==1&&m.p!==Z.Z.def.moves[m.base].order-1)return;const p=xf(Poly.rotate(qd.c,m.axis,m.ang*.15)),vx=p[0]-o[0],vy=p[1]-o[1],l=Math.hypot(vx,vy);if(l<1)return;
-      const sc=(vx*dx+vy*dy)/l/Math.hypot(dx,dy)-(m.tip?0:-.02);if(sc>score){score=sc;best=i}});
-    if(best<0){const i=Z.Z.moves.findIndex(m=>m.p===1&&m.sel.includes(qd.i));if(i>=0)best=dx>0?i:Z.Z.moves[i].inv} /* centre sticker: spin its face */
-    if(best>=0)userMove(best);return}
+/* the point of the puzzle that is under the finger */
+function touchPoint(qd,x,y){
+  const p=qd.pts.map(xf);let best=null,off=1e9;
+  for(let i=1;i+1<p.length;i++){const [a,b,c]=[p[0],p[i],p[i+1]],det=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);if(!det)continue;
+    const v=((x-a[0])*(c[1]-a[1])-(c[0]-a[0])*(y-a[1]))/det,w=((b[0]-a[0])*(y-a[1])-(x-a[0])*(b[1]-a[1]))/det,miss=Math.max(0,-v,-w,v+w-1);
+    if(miss<off){off=miss;best=qd.pts[0].map((q,k)=>q*(1-v-w)+qd.pts[i][k]*v+qd.pts[i+1][k]*w)}}
+  return best||qd.pts[0];
+}
+/* every turn that can carry the touched sticker */
+function turnsFor(qd){
+  if(Z.turns)return Z.turns(qd,state);
+  const out=[];Z.Z.moves.forEach((m,i)=>{const order=Z.Z.def.moves[m.base].order;if(m.sel.includes(qd.i)&&(m.p===1||m.p===order-1))out.push({m:i,axis:m.axis,ang:m.ang,pivot:[0,0,0],tip:m.tip,half:order===2})});
+  return out;
+}
+/* pick the turn that moves the touched point the way the finger went */
+function chooseTurn(qd,pt,dx,dy){
+  const o=xf(pt),len=Math.hypot(dx,dy);
+  const list=turnsFor(qd).map(t=>{const d=pt.map((v,k)=>v-t.pivot[k]),p=xf(Poly.rotate(d,t.axis,Math.sign(t.ang)*.1).map((v,k)=>v+t.pivot[k])),vx=p[0]-o[0],vy=p[1]-o[1];
+    return {t,vx,vy,size:Math.hypot(vx,vy)}});
+  const most=Math.max(...list.map(c=>c.size),1e-6);let best=null,score=-1e9;
+  for(const c of list){if(c.size<most*.12)continue;
+    let k=(c.vx*dx+c.vy*dy)/c.size/len;if(c.t.half)k=Math.abs(k);
+    /* a swipe across a face means the side layer, so spinning the face itself comes last */
+    const face=qd.n&&Math.abs(c.t.axis[0]*qd.n[0]+c.t.axis[1]*qd.n[1]+c.t.axis[2]*qd.n[2])>.9;
+    const s=k-(face?.45:0)+(c.t.tip?.04:0)+.06*c.size/most;
+    if(s>score){score=s;best=c.t}}
+  return best&&best.m;
+}
+const DIAL=[3,4,0,7,8,5,2,6,1],BACKDIAL=[-1,9,-1,12,13,10,-1,11,-1];
+function turnDial(d,dir){const i=d<9?DIAL[d]:BACKDIAL[d-9];if(i<0)return toast('Back corners turn together with the front corners');const m={i,k:dir};userMove(m);toast(Z.name(m),900)}
+function turnBySwipe(qd,pt,dx,dy){
+  if(Z.kind==='clock')return turnDial(qd.i,Math.abs(dx)>Math.abs(dy)?(dx>0?1:-1):(dy<0?1:-1));
+  if(Z.kind==='cube'){const m=cubeTurn(qd,dx,dy);if(m)userMove(m);return}
+  const m=chooseTurn(qd,pt,dx,dy);if(m===null||m===undefined)return;
+  if(!Z.can)toast(Z.name(m),900);userMove(m);
+}
+function cubeTurn(qd,dx,dy){
   const n=C.NRM[qd.f],c=[0,1,2].map(k=>(qd.pts[0][k]+qd.pts[2][k])/2),o=xf(c);let best=null,score=0;
   for(let a=0;a<3;a++){if(n[a])continue;for(const s of [1,-1]){const t=[0,0,0];t[a]=s;const p=xf(c.map((v,k)=>v+t[k]*.3)),vx=p[0]-o[0],vy=p[1]-o[1],l=Math.hypot(vx,vy)||1,sc=(vx*dx+vy*dy)/l;if(sc>score){score=sc;best=t}}}
-  if(!best)return;
+  if(!best)return null;
   const ax=[n[1]*best[2]-n[2]*best[1],n[2]*best[0]-n[0]*best[2],n[0]*best[1]-n[1]*best[0]],nf=ax.map(v=>-v||0);
   const f=C.NRM.findIndex(v=>v.every((x,k)=>x===nf[k])),u=qd.q.reduce((s,v,k)=>s+v*nf[k],0),d=Math.max(0,Math.min(N-1,Math.round((N-1-u)/2)));
-  userMove({f,d,p:1});
+  return {f,d,p:1};
 }
+function tap(qd){
+  if(tab==='paint'){if(Z.kind==='cube'||Z.kind==='poly'){state[qd.i]=paint;dirty=true;version++;closePlayer();save();counts()}return}
+  if(Z.kind==='clock')turnDial(qd.i,clockDir);
+  else if(Z.kind==='snake'){const j=Math.max(0,qd.i-1);userMove({j,k:1})}
+}
+function stepToy(){
+  if(Z.id==='infinity'){foldGoal=(Math.ceil(foldGoal)+1)%64;if(!foldGoal)foldT=0}else foldGoal=(foldGoal+1)%3;
+}
+let drag=null;const fingers=new Map();
+const at=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const [x,y]=at(e);fingers.set(e.pointerId,[x,y]);
+  if(fingers.size>1){if(drag){drag.two=true;drag.used=true}return} /* two fingers always look around */
+  const hit=anim||queue.length||Z.kind==='toy'?null:pick(x,y);
+  drag={x,y,lx:x,ly:y,hit,pt:hit&&touchPoint(hit,x,y),used:false,moved:false,two:false}};
+cv.onpointermove=e=>{
+  if(!drag||!fingers.has(e.pointerId))return;const [x,y]=at(e),old=fingers.get(e.pointerId);fingers.set(e.pointerId,[x,y]);
+  if(drag.two){rotateView((x-old[0])/fingers.size,(y-old[1])/fingers.size);return}
+  const dx=x-drag.x,dy=y-drag.y;if(Math.hypot(dx,dy)>10)drag.moved=true;
+  if(drag.hit&&tab!=='paint'){if(!drag.used&&Math.hypot(dx,dy)>22){drag.used=true;turnBySwipe(drag.hit,drag.pt,dx,dy)}}
+  else if(drag.moved)rotateView(x-drag.lx,y-drag.ly);
+  drag.lx=x;drag.ly=y;
+};
+cv.onpointerup=e=>{fingers.delete(e.pointerId);if(fingers.size||!drag)return;
+  if(!drag.moved&&!drag.two){if(Z.kind==='toy')stepToy();else if(drag.hit)tap(drag.hit)}drag=null};
+cv.onpointercancel=e=>{fingers.delete(e.pointerId);if(!fingers.size)drag=null};
 function userMove(m){
   if(Z.can){flush();if(!Z.can(state,m)){toast('Those blocks would collide. Try another joint or direction');return}}
   if(player){const nx=player.moves[player.idx];if(nx!==undefined&&Z.same(nx,m)){stepForward();return}closePlayer()}
@@ -177,15 +229,18 @@ $('reset').onclick=()=>{foldGoal=0;setState(Z.solved())};
 let clockDir=1;
 $('undo').onclick=()=>{const m=hist.pop();if(!m)return toast('Nothing to undo');closePlayer();redo.push(m);push(Z.inverse(m))};
 $('redo').onclick=()=>{const m=redo.pop();if(!m)return toast('Nothing to redo');closePlayer();hist.push(m);push(m)};
-$('view').onclick=()=>{[yaw,pitch]=Z.view};
+$('view').onclick=resetView;
 const setSpeed=v=>{speed=v;$('speed').value=v;$('speedv').textContent=LABEL[v]};
 $('speed').oninput=e=>{setSpeed(+e.target.value);store.set('speed',speed)};
 function buildPad(){
   const cube=Z.kind==='cube';$('layerline').hidden=!cube||N<3;$('pad').innerHTML='';$('layer').innerHTML='';
   const button=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('pad').append(b)};
+  for(const id of ['scramble','auto','hint','undo','redo'])$(id).hidden=Z.kind==='toy';
+  $('tab-play').querySelector('p.note').textContent=({toy:'Tap the puzzle to fold it. Drag to look all around.',clock:'Tap a dial, or swipe it up for + and down for −. Drag the background to look around.',
+    snake:'Swipe a block to twist it. Tap for one quarter turn. Drag the background to look around.'}[Z.kind]||'Swipe on the puzzle to turn a layer. Drag the background, or use two fingers, to look around.');
   if(Z.kind==='mod'){for(const d of [0,1])for(const p of [1,3])(d?[1,0,2]:[0,1,2,3,4,5]).forEach(f=>{const m={f:d?[4,3,2][[1,0,2].indexOf(f)]:f,d,p};button(Z.name(m),()=>userMove(m))})}
   else if(Z.kind==='clock'){const b=document.createElement('button'),label=()=>b.textContent=clockDir>0?'Turning: +':'Turning: −';label();b.className='span';b.onclick=()=>{clockDir=-clockDir;label()};$('pad').append(b);
-    Extra.CLOCK_NAMES.forEach((n,i)=>button(n,()=>userMove({i,k:clockDir})));button('Flip over',()=>{yaw=Math.abs(yaw)<1.5?Math.PI:0;pitch=0})}
+    Extra.CLOCK_NAMES.forEach((n,i)=>button(n,()=>userMove({i,k:clockDir})));button('Flip over',()=>{orient=aboutY(orient,Math.PI);yaw+=Math.PI})}
   else if(Z.kind==='snake'){button('Straighten',()=>setState(Z.solved()));for(const n of Object.keys(Extra.SHAPES))button(n,()=>showShape(n))}
   else if(cube){$('layer').innerHTML=Array.from({length:Math.ceil(N/2)},(_,d)=>`<option value="${d}">${d===0?'Outer face':(N%2&&d===(N-1)/2)?'Middle':'Slice '+(d+1)}</option>`).join('');
     for(const p of [1,3])for(const L of 'URFDLB')button(L+(p===3?"'":''),()=>userMove({f:C.FACES.indexOf(L),d:+$('layer').value,p}))}
@@ -206,7 +261,7 @@ function setPuzzle(v){
   flush();closePlayer();mirrorSaved=null;puzzle=v;store.set('puzzle',v);Z=PUZZLES.make(v,theme);N=Z.N||0;mirror=Z.mirror||null;
   if(tab==='paint'&&mirror){mirrorSaved=mirror;mirror=null;Z=PUZZLES.make('3',theme)}
   const saved=store.get('state.'+v,null);state=Uint8Array.from(saved&&Z.valid(saved)?saved:Z.solved());
-  [yaw,pitch]=Z.view;foldT=foldGoal=0;hist=[];redo=[];dirty=true;version++;buildPad();swatches();counts();newTimerScramble();showTimes();
+  resetView();foldT=foldGoal=0;hist=[];redo=[];dirty=true;version++;buildPad();swatches();counts();newTimerScramble();showTimes();
   const list=Z.kind==='mod'?['fast','beginner']:Z.kind==='poly'||Z.kind==='sq1'?['fast','teach']:Z.kind!=='cube'?['fast']:N===2?['fast','beginner','ortega']:N===3?['fast','beginner','cfop','roux','zz','petrus']:['fast','reduction','yau','hoya'];
   $('method').innerHTML=list.map(k=>`<option value="${k}">${METHODS[k]}</option>`).join('');$('start').disabled=Z.kind!=='cube'||N>3;
   $('solvenote').textContent=NOTES[v]||(Z.kind==='mod'?'Same moves as a 3x3, but the pieces change shape. The solver can also turn the centres the right way.':
@@ -235,7 +290,7 @@ $('scan-go').onclick=()=>{const id=puzzle;Scan.open(N,colours=>{if(id!==puzzle)r
 /* paint mode shows true colours, even on a mirror cube */
 function showTab(t){
   if(tab==='paint'&&t!=='paint'&&mirrorSaved){mirror=mirrorSaved;mirrorSaved=null;Z=PUZZLES.make(puzzle,theme);dirty=true}
-  tab=t;if(t==='paint'&&mirror){mirrorSaved=mirror;mirror=null;Z=PUZZLES.make('3',theme);dirty=true}
+  tab=t;document.body.dataset.tab=t;if(t==='paint'&&mirror){mirrorSaved=mirror;mirror=null;Z=PUZZLES.make('3',theme);dirty=true}
   document.querySelectorAll('.tab').forEach(s=>s.hidden=s.id!=='tab-'+t);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   $('stage').style.height=t==='learn'?'34%':t==='timer'?'26%':'44%';if(t==='paint'){closePlayer();swatches();counts()}
 }
@@ -272,10 +327,15 @@ function applyColors(){store.set('colors',colors);dirty=true;swatches();$('picke
 $('theme').innerHTML='<option value="">Choose…</option>'+Object.keys(THEMES).map(t=>`<option>${t}</option>`).join('');
 $('theme').onchange=e=>{if(e.target.value){colors=THEMES[e.target.value].slice();applyColors()}};
 $('metal').checked=metal;$('metal').onchange=e=>{metal=e.target.checked;store.set('metal',metal)};
+/* ---------- view switches ---------- */
+const views=document.createElement('div');views.id='views';$('stage').append(views);
+const viewButton=(label,on,flip)=>{const b=document.createElement('button');b.textContent=label;const paintIt=()=>{b.className=on()?'on':'';b.setAttribute('aria-pressed',on())};b.onclick=()=>{flip();paintIt()};paintIt();views.append(b)};
+viewButton('360° spin',()=>spin360,()=>{spin360=!spin360;store.set('spin360',spin360);if(!spin360)resetView()});
+viewButton('Back view',()=>backView,()=>{backView=!backView;store.set('backView',backView)});
 /* ---------- start ---------- */
 /* iPhone needs a bitmap home screen icon, so draw it from the SVG */
 const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=180;c.getContext('2d').drawImage(img,0,0,180,180);$('touch').href=c.toDataURL()};img.src='icon.svg';
-newWorker();setSpeed(speed);applyColors();
+document.body.dataset.tab=tab;newWorker();setSpeed(speed);applyColors();
 if(![...$('puzzle').options].some(o=>o.value===puzzle))puzzle='3';
 Z=PUZZLES.make(puzzle,theme);
 $('puzzle').value=puzzle;setPuzzle(puzzle);
@@ -284,5 +344,5 @@ requestAnimationFrame(frame);
 let prompt;addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;$('install').hidden=false});
 $('install').onclick=()=>{prompt.prompt();$('install').hidden=true};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-window.app={setPuzzle:v=>{$('puzzle').value=v;setPuzzle(v)},setState,loadSolution,toast,play:()=>{player.playing=true;showPlayer()},get puzzle(){return puzzle},get state(){return state},get player(){return player},get N(){return N},get Z(){return Z},get busy(){return !!anim||queue.length>0},flush};
+window.app={test:{quads:()=>mesh.quads,xf,pick,touchPoint,chooseTurn,turnsFor,cubeTurn},setPuzzle:v=>{$('puzzle').value=v;setPuzzle(v)},setState,loadSolution,toast,play:()=>{player.playing=true;showPlayer()},get puzzle(){return puzzle},get state(){return state},get player(){return player},get N(){return N},get Z(){return Z},get busy(){return !!anim||queue.length>0},flush};
 })();

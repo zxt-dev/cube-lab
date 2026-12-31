@@ -182,15 +182,16 @@ function clock(theme){
     apply:(s,m)=>{E.clockApply(s,m)},inverse:m=>({i:m.i,k:-m.k}),name,same:(a,b)=>a.i===b.i&&(a.k-b.k)%12===0,
     scramble:()=>E.CLOCK_NAMES.map((_,i)=>({i,k:(Math.random()*12|0)-5})).filter(m=>m.k),
     anim:()=>[],
-    build(state,pal){
+    build(state,pal,a0){
       const M=mesher(),cols=pal.map(hex),ink=[.08,.09,.14];
       for(const side of [1,-1]){
         const back=side<0,at=(u,w,h)=>[back?-u:u,w,side*(.1+h)],n=[0,0,side];
         const shape=(pts,h,col)=>M.poly(pts.map(([u,w])=>at(u,w,h)),n,col,0);
         const disc=(u,w,r,h,col,k=28)=>shape(Array.from({length:k},(_,i)=>[u+Math.cos(i/k*2*Math.PI)*r,w+Math.sin(i/k*2*Math.PI)*r]),h,col);
         shape([[-1.6,-1.6],[1.6,-1.6],[1.6,1.6],[-1.6,1.6]],0,BLACK);
-        for(let d=0;d<9;d++){const u=(d%3-1)*1.02,w=(1-(d/3|0))*1.02,a=state[d+(back?9:0)]*Math.PI/6;
+        for(let d=0;d<9;d++){const u=(d%3-1)*1.02,w=(1-(d/3|0))*1.02,k=d+(back?9:0),a=(state[k]+(a0?E.CLOCK[a0.m.i][k]*a0.m.k*a0.angle:0))*Math.PI/6;
           disc(u,w,.47,.01,back?cols[0]:cols[5]);
+          M.quads.push({i:k,n,pts:[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]].map(([x,y])=>at(u+x,w+y,.04))});
           for(let t=0;t<12;t++)disc(u+Math.sin(t*Math.PI/6)*.39,w+Math.cos(t*Math.PI/6)*.39,t?.018:.045,.02,t?(back?ink:cols[0]):cols[1],8);
           const dir=[Math.sin(a),Math.cos(a)],per=[dir[1],-dir[0]],P2=(x,y)=>[u+dir[0]*x+per[0]*y,w+dir[1]*x+per[1]*y];
           shape([P2(-.05,.07),P2(.34,0),P2(-.05,-.07)],.03,back?ink:cols[3]);disc(u,w,.07,.035,cols[1],12)}
@@ -201,7 +202,7 @@ function clock(theme){
 }
 /* ---------- Rubik's Snake ---------- */
 function snake(theme){
-  const flat=v=>spin(v,[0,0,1],-Math.PI/4);
+  const flat=v=>spin(v,[0,0,1],Math.PI/12);
   let centre=[0,0,0];
   const Z={kind:'snake',size:6,view:[-.25,.35],colors:()=>theme(),
     solved:E.snakeSolved,valid:s=>s.length===23&&E.snakeFits([...s]),
@@ -209,6 +210,8 @@ function snake(theme){
     inverse:m=>({j:m.j,k:-m.k}),name:m=>`joint ${m.j+1} ${m.k===2||m.k===-2?'180°':m.k>0?'+90°':'-90°'}`,same:(a,b)=>a.j===b.j&&(a.k-b.k)%4===0,
     scramble:()=>E.snakeScramble(),
     anim:(m,state)=>{const w=E.snakeCells(state)[m.j];return [{axis:flat(w.b),angle:m.k*Math.PI/2,pivot:sub(flat(add(w.pos,mul(w.b,.5))),centre),has:i=>i>m.j}]},
+    turns:(qd,state)=>{const j=Math.max(0,qd.i-1),w=E.snakeCells(state)[j],pivot=sub(flat(add(w.pos,mul(w.b,.5))),centre);
+      return [1,-1].map(k=>({m:{j,k},axis:flat(w.b),ang:k*Math.PI/2,pivot}))},
     build(state,pal){
       const M=mesher(),cols=pal.map(hex),cells=E.snakeCells(state);
       centre=flat(mul(cells.reduce((t,w)=>add(t,w.pos),[0,0,0]),1/24));

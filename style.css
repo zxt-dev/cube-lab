@@ -41,3 +41,6 @@ body.big header,body.big nav,body.big .tab:not(#tab-play),body.big #tab-play>*:n
 body.big #stage{height:auto!important;flex:1}body.big #unfull{display:block}body.big .tab{flex:none}body.big #tab-play .row:nth-of-type(2){display:none}
 #graph{width:100%;height:120px}#trainer .row{margin-top:8px}#trainer select{flex:1;min-width:0}#trainer .line{margin-top:8px}
 #tans{display:block;margin-top:6px;overflow-wrap:anywhere}
+#views{position:absolute;left:8px;top:2px;display:flex;gap:6px}#views button{font-size:12px;min-height:34px;padding:4px 10px;opacity:.75}#views button.on{opacity:1;border-color:var(--acc);color:var(--acc)}
+body[data-tab=play] #stage{flex:1;height:auto!important}body[data-tab=play] #tab-play{flex:none;max-height:52%}
+body.big #tab-play{max-height:none}
