@@ -236,7 +236,9 @@ function solve(kind,state){
 function scramble(kind,rnd=Math.random){
   const P=get(kind),len={pyraminx:14,skewb:14,megaminx:70,kilominx:40,c123:8,c223:16,c233:25,c133:12}[kind],out=[];let last=-1;
   while(out.length<len){const i=(rnd()*P.moves.length)|0;if(P.moves[i].base===last)continue;last=P.moves[i].base;out.push(i)}
-  return out;
+  /* a tiny puzzle can land back on solved; scramble again if so */
+  const s=solvedState(P),goal=s.join();out.forEach(i=>applyMove(P,s,i));
+  return s.join()===goal?scramble(kind,rnd):out;
 }
 
 /* ================= Square-1 ================= */

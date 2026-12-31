@@ -123,7 +123,7 @@ function snakeScramble(rnd=Math.random){
   while(out.length<18){const m={j:rnd()*23|0,k:[1,2,-1][rnd()*3|0]},t=snakeApply([...s],m);if(snakeFits(t)){snakeApply(s,m);out.push(m)}}
   return out;
 }
-G.Extra={PIECES,ROT,rmul,modSolved,modApply,modSolve,facelets,twisters,CLOCK_NAMES,clockApply,clockSolve,
+G.Extra={CLOCK,PIECES,ROT,rmul,modSolved,modApply,modSolve,facelets,twisters,CLOCK_NAMES,clockApply,clockSolve,
   snakeCells,snakeFits,snakeSolved,snakeApply,snakeSolve,snakeScramble,snakePath,SHAPES,digits,
   solve:(kind,state,method)=>kind==='clock'?clockSolve([...state]):kind==='snake'?snakeSolve([...state]):modSolve([...state],method)};
 })(typeof self!=='undefined'?self:globalThis);
