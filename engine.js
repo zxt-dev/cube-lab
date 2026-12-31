@@ -372,6 +372,62 @@ function solve(state,N){
   return {moves,stages:st};
 }
 
+/* ---------- human-order big cube solving (reduction, Yau, Hoya) ---------- */
+function bigMethod(state,N,type){
+  const s=normalize(state,N),out=[],stages=[];
+  const c=toCubie(virtual3(s,N));
+  if(!(N%2)&&parity(c.cp))c.ep=[1,0,2,3,4,5,6,7,8,9,10,11];
+  const finish=solve3(c,23,1500),T=applyAll(solved(N),N,inverse(finish)); /* reduced state that outer turns can finish */
+  const orbits=orbitsFor(N),wings=orbits.filter(o=>o[0]==='w'),centres=orbits.filter(o=>o[0]!=='w');
+  const push=m=>{apply(s,N,m);out.push(m)};
+  const stage=(name,help,fn)=>{const from=out.length;fn();if(out.length>from)stages.push({name,help,from,to:out.length})};
+  const g=geo(N);
+  const W=wings.map(([k,i])=>{
+    const {real,lib,depth}=orbitMap(N,k,i);
+    const partner=real.map(x=>{const p=g.pos[x],f=g.nrm[x],q=p.slice(),a=[0,1,2].find(a=>!NRM[f][a]&&Math.abs(p[a])===N-1);q[a]=Math.sign(p[a])*N;for(let b=0;b<3;b++)if(NRM[f][b])q[b]=NRM[f][b]*(N-1);return g.index.get(q.join())});
+    const key=new Map(real.map((x,n)=>[T[x]*6+T[partner[n]],n]));
+    const read=()=>real.map((x,n)=>{const t=key.get(s[x]*6+s[partner[n]]);if(t===undefined)throw new Error('An edge wing piece is impossible. Check colours');return t});
+    if(new Set(read()).size!==24)throw new Error('An edge wing piece appears twice. Check colours');
+    /* which of the 12 edges each home slot belongs to */
+    const edgeOf=real.map(x=>{const a=T[x],b=T[partner[real.indexOf(x)]];return EDGES.findIndex(e=>e.includes(FACES[a])&&e.includes(FACES[b]))});
+    return {i,real,lib,depth,read,edgeOf,locked:new Set()};
+  });
+  const run=(o,a,b,c)=>{for(const m of o.lib.get(a,b,c))push({f:m.f,d:o.depth(m.d),p:m.p})};
+  stage('Parity setup','One slice turn now avoids edge parity later.',()=>{for(const o of W)if(parity(o.read()))push({f:1,d:o.i,p:1})});
+  const edges=list=>{for(const o of W){let perm=o.read();
+    for(let t=0;t<24;t++){if(!list.includes(o.edgeOf[t]))continue;const at=perm.indexOf(t);
+      if(at!==t){const free=[...Array(24).keys()].filter(n=>n!==at&&n!==t&&!o.locked.has(n));const spare=free.find(n=>perm[n]!==n)??free[0];
+        if(spare===undefined)throw new Error('Edge pairing failed');run(o,at,t,spare);perm=o.read()}
+      o.locked.add(t)}}};
+  const C2=centres.map(([k,i,j])=>({...orbitMap(N,k,i,j),locked:new Set()}));
+  const faces=list=>{for(const o of C2){const {real}=o,want=real.map(x=>(x/(N*N))|0);
+    for(let t=0;t<24;t++){if(!list.includes(want[t]))continue;
+      if(s[real[t]]!==want[t]){
+        const open=[...Array(24).keys()].filter(k=>k!==t&&!o.locked.has(k));
+        const a=open.find(k=>s[real[k]]===want[t]&&want[k]!==want[t])??open.find(k=>s[real[k]]===want[t]);
+        if(a===undefined)throw new Error('Centre pieces are impossible: check the colours');
+        const rest=[...Array(24).keys()].filter(k=>k!==t&&k!==a);
+        const spare=rest.find(k=>!o.locked.has(k)&&want[k]===s[real[t]]&&s[real[k]]!==want[k])??rest.find(k=>!o.locked.has(k))??rest.find(k=>s[real[k]]===s[real[t]]);
+        run(o,a,t,spare);
+      }
+      o.locked.add(t)}}};
+  const [U,R,F,D,L,B]=[0,1,2,3,4,5],crossE=[4,5,6],rest=[0,1,2,3,7,8,9,10,11];
+  if(type==='yau'){
+    stage('Two opposite centres','Build the top and bottom centres.',()=>faces([U,D]));
+    stage('Three cross edges','Pair three of the bottom-colour edges.',()=>edges(crossE));
+    stage('Other four centres','Finish the side centres.',()=>faces([R,F,L,B]));
+  }else if(type==='hoya'){
+    stage('Four side centres','Build the four centres around the middle.',()=>faces([R,F,L,B]));
+    stage('Cross edges','Pair the bottom-colour edges.',()=>edges([4,5,6,7]));
+    stage('Last two centres','Finish top and bottom centres.',()=>faces([U,D]));
+  }else stage('Centres','Build all six centre blocks.',()=>faces([U,R,F,D,L,B]));
+  stage('Pair the edges','Match the remaining edge pieces.',()=>edges(type==='yau'?rest:type==='hoya'?[0,1,2,3,8,9,10,11]:[...Array(12).keys()]));
+  stage('Solve like a 3x3','Only outer turns from here.',()=>finish.forEach(push));
+  const done=solved(N);if(s.some((v,i)=>v!==done[i]))throw new Error('This colour pattern cannot exist on a real cube');
+  const moves=[],st=[];for(const x of stages){const part=simplify(out.slice(x.from,x.to));st.push({...x,from:moves.length,to:moves.length+part.length});for(const m of part)moves.push(m)}
+  return {moves,stages:st};
+}
+
 /* ---------- human methods (3x3 and 2x2) ---------- */
 const COLOR=['white','red','green','yellow','orange','blue'];
 const Y=[0,2,4,3,5,1]; /* face after a y turn of an algorithm: R->F->L->B */
@@ -394,11 +450,53 @@ function search(cube,macros,goal){
     q=nx;}
   throw new Error('Method search failed');
 }
+/* meet-in-the-middle search: bring the listed pieces home. pieces = [[facelet,...],...], moves = [[move,...],...] */
+const PERMS=new Map();
+function permOf(ms){
+  const k=ms.map(m=>m.f+'.'+m.d+'.'+m.p).join();let d=PERMS.get(k);if(d)return d;
+  const where=Int16Array.from({length:54},(_,i)=>i);
+  for(const m of ms){const c=cycles(3,m.f,m.d);for(let j=0;j<54;j++){const i=c.indexOf(where[j]);if(i>=0)where[j]=c[(i&~3)+((i+m.p)&3)]}}
+  PERMS.set(k,where);return where;
+}
+function meet(f,pieces,moves){
+  const homes=pieces.flat();
+  /* find where each wanted sticker is now, identifying pieces by their colours */
+  const groups=[...CF,...EF,[4],[13],[22],[31],[40],[49]],now=[];
+  for(const p of pieces){
+    const want=p.map(x=>(x/9)|0);
+    const g=groups.filter(g=>g.length===p.length).find(g=>want.every(c=>g.some(x=>f[x]===c)));
+    for(const c of want)now.push(g.find(x=>f[x]===c));
+  }
+  const fwd=moves.map(permOf),back=fwd.map(d=>{const r=new Int16Array(54);d.forEach((v,i)=>r[v]=i);return r});
+  const key=a=>String.fromCharCode(...a.map(v=>v+40));
+  const A={seen:new Map([[key(now),null]]),front:[now],p:fwd},B={seen:new Map([[key(homes),null]]),front:[homes],p:back};
+  const path=(m,k)=>{const o=[];for(let e=m.get(k);e;e=m.get(e.k))o.push(e.m);return o};
+  if(key(now)===key(homes))return [];
+  while(A.front.length&&B.front.length&&A.seen.size+B.seen.size<2000000){
+    const X=A.front.length<=B.front.length?A:B,Y=X===A?B:A,next=[];
+    for(const a of X.front){const k=key(a);for(let i=0;i<moves.length;i++){const d=X.p[i],t=a.map(v=>d[v]),u=key(t);if(X.seen.has(u))continue;X.seen.set(u,{k,m:i});next.push(t);
+      if(Y.seen.has(u))return simplify([...path(A.seen,u).reverse(),...path(B.seen,u)].flatMap(i=>moves[i]))}}
+    X.front=next;
+  }
+  throw new Error('Block search failed. Check the colours');
+}
+/* ZZ first step: all edges oriented plus the two bottom edges on the front-back line */
+function eoline(cube){
+  const bits=cube.eo.reduce((a,v,i)=>a|v<<i,0),df=cube.ep.indexOf(5),db=cube.ep.indexOf(7);
+  const M=MOVE18.map(m=>{const to=[];m.c.ep.forEach((from,i)=>to[from]=i);return {to,flip:m.c.eo,m}});
+  const start=bits*144+df*12+db,goal=5*12+7;if(start===goal)return [];
+  const prev=new Map([[start,null]]);let q=[start];
+  while(q.length){const nx=[];for(const x of q){const b=(x/144)|0,a=((x%144)/12)|0,c=x%12;
+      for(let i=0;i<18;i++){const {to,flip,m}=M[i];let nb=0;for(let k=0;k<12;k++)nb|=(((b>>m.c.ep[k])&1)^flip[k])<<k;
+        const y=nb*144+to[a]*12+to[c];if(prev.has(y))continue;prev.set(y,{x,i});
+        if(y===goal){const o=[];for(let e=prev.get(y);e;e=prev.get(e.x))o.unshift({f:M[e.i].m.f,d:0,p:M[e.i].m.p});return o}nx.push(y)}}q=nx}
+  throw new Error('EOLine search failed');
+}
 /* whole-cube rotation that puts face `from` on the bottom */
 const HOLD=['x2',"z","x'",'', "z'",'x'];
 function method(state,N,opt){
   const {start=0,type='beginner'}=opt;
-  if(N>3)return solve(state,N);
+  if(N>3)return bigMethod(state,N,type);
   const s=normalize(state,N);
   const rot=parse(HOLD[s[state.indexOf(start)]],3), /* face where that colour belongs */
     r=applyAll(solved(3),3,rot); /* r[pos]=old face now at pos */
@@ -414,6 +512,73 @@ function method(state,N,opt){
   const trig=[...["R U R'","R U' R'","R U2 R'","F' U F","F' U' F","F' U2 F"].flatMap(around),...Uturns()];
   const own=COLOR[start],top=COLOR[OPP(start)];
   const D=[4,5,6,7],CE=[4,5,6,7],CR=[4,5,6,7];
+  if(['roux','zz','petrus','ortega'].includes(type)){
+    if(N===2&&type!=='ortega')throw new Error('That method is for the 3x3. Pick Beginner or Ortega for 2x2');
+    if(N===3&&type==='ortega')throw new Error('Ortega is a 2x2 method');
+    let f=held.slice();if(N===2){const t=solved(3);CF.forEach(c=>c.forEach(x=>t[x]=f[x]));f=t}
+    const state3=()=>{const x=toCubie(f);if(N===2){x.ep=solvedCubie().ep;x.eo=solvedCubie().eo}return x};
+    const emit=(name,help,ms)=>{if(!ms.length)return;applyAll(f,3,ms);cube=state3();stages.push({name,help,from:out.length,to:out.length+ms.length});out.push(...ms)};
+    const by=(name,help,macros,goal)=>emit(name,help,search(cube,macros,goal).moves);
+    const set=(names)=>parse(names,3).length&&names.split(' ').map(n=>parse(n,3));
+    const turns=faces=>faces.split(' ').flatMap(x=>[x,x+'2',x+"'"]).map(n=>parse(n,3));
+    const have=[];
+    const block=(name,help,pieces,moves)=>{have.push(...pieces);let ms;try{ms=meet(f,have,moves)}catch(e){throw new Error(e.message+' at '+name+' '+type)}emit(name,help,ms)};
+    const corner=n=>CF[CORNERS.indexOf(n)],edge=n=>EF[EDGES.indexOf(n)],centre=n=>[FACES.indexOf(n)*9+4];
+    const lastLayer=()=>{
+      const f2lc=[4,5,6,7],f2le=[4,5,6,7,8,9,10,11];
+      const keep=x=>f2lc.every(p=>x.cp[p]===p&&!x.co[p])&&f2le.every(p=>x.ep[p]===p&&!x.eo[p]);
+      const key=x=>x.cp.join()+x.co.join()+x.ep.join()+x.eo.join();
+      const base=x=>keep(x)&&[0,1,2,3].every(i=>!x.eo[i]&&!x.co[i]);
+      const perm=x=>[0,1,2].every(i=>(x.cp[i+1]-x.cp[i]+4)%4===1);
+      by(`${top} cross`,"F R U R' U' F' until the top shows a plus.",[...around("F R U R' U' F'"),...Uturns()],{key,test:x=>keep(x)&&[0,1,2,3].every(i=>!x.eo[i])});
+      by('Orient the last layer',"Sune: R U R' U R U2 R'.",[...around("R U R' U R U2 R'"),...Uturns()],{key,test:base});
+      by('Place the last corners',"R' F R' B2 R F' R' B2 R2.",[...around("R' F R' B2 R F' R' B2 R2"),...Uturns()],{key,test:x=>base(x)&&perm(x)});
+      by('Finish',"R U' R U R U R U' R' U' R2.",[...around("R U' R U R U R U' R' U' R2"),...Uturns()],{key,test:x=>base(x)&&x.cp.every((v,i)=>v===i)&&x.ep.every((v,i)=>v===i)});
+    };
+    if(type==='roux'){
+      const fb=turns('U R F D L B');
+      block('First block: bottom left edge','Start the 1x2x3 block on the left.',[edge('DL'),centre('L')],fb);
+      block('First block: back pair','Add the back-left corner and edge.',[corner('DBL'),edge('BL')],fb);
+      block('First block: front pair','Complete the left block.',[corner('DLF'),edge('FL')],fb);
+      const sb=[...turns('U R M'),...['r',"r'",'r2'].map(n=>parse(n,3))];
+      block('Second block: bottom right edge','Keep the left block; use R, r, M and U.',[edge('DR'),centre('R')],sb);
+      block('Second block: back pair','Add the back-right pair.',[corner('DRB'),edge('BR')],sb);
+      block('Second block: front pair','Complete the right block.',[corner('DFR'),edge('FR')],sb);
+      by('Top corners (CMLL)','Solve the four top corners and ignore the middle slice.',[...around("R U R' U R U2 R'"),...around("R' F R' B2 R F' R' B2 R2"),...Uturns()],{key:x=>x.cp.join()+x.co.join(),c:[0,1,2,3,4,5,6,7]});
+      const every=[...CF,...EF,...[0,1,2,3,4,5].map(i=>[i*9+4])];
+      emit('Last six edges','Only M and U moves.',meet(f,every,turns('U M')));
+    }else if(type==='zz'){
+      emit('EOLine','Orient all 12 edges and place the front and back bottom edges.',eoline(cube));
+      const m=turns('U R L');
+      block('Left block: bottom edge','Only R, U and L from now on.',[edge('DF'),edge('DB'),edge('DL'),centre('D'),centre('L')],m);
+      block('Left block: back pair','',[corner('DBL'),edge('BL')],m);
+      block('Left block: front pair','',[corner('DLF'),edge('FL')],m);
+      block('Right block: bottom edge','',[edge('DR'),centre('R')],m);
+      block('Right block: back pair','',[corner('DRB'),edge('BR')],m);
+      block('Right block: front pair','',[corner('DFR'),edge('FR')],m);
+      lastLayer();
+    }else if(type==='petrus'){
+      const all=turns('U R F D L B');
+      block('2x2x2: first edge','Build a small block at the bottom back left.',[edge('DL'),centre('D'),centre('L')],all);
+      block('2x2x2: corner and second edge','',[corner('DBL'),edge('DB')],all);
+      block('2x2x2: third edge','',[edge('BL'),centre('B')],all);
+      const urf=turns('U R F');
+      block('Grow to 2x2x3','Extend the block to the front using U, R and F.',[corner('DLF'),edge('DF'),edge('FL')],urf);
+      by('Fix flipped edges','After this only R and U are needed.',[...turns('U R'),...["F' U F","F' U' F","F' U2 F"].map(n=>parse(n,3))].map(macro),{key:x=>x.eo.join(),test:x=>x.eo.every(v=>!v)});
+      const ru=turns('U R');
+      block('Finish two layers: bottom edge','Only R and U.',[edge('DR'),centre('R')],ru);
+      block('Finish two layers: back pair','',[corner('DRB'),edge('BR')],ru);
+      block('Finish two layers: front pair','',[corner('DFR'),edge('FR')],ru);
+      lastLayer();
+    }else{
+      const low=[4,5,6,7];
+      by('One face on the bottom','Get the four stickers down; sides need not match yet.',MOVE18.map(m=>({a:[{f:m.f,d:0,p:m.p}],c:m.c})),{key:x=>low.map(p=>{const i=x.cp.indexOf(p);return i*3+x.co[i]}).join(),test:x=>[4,5,6,7].every(i=>x.cp[i]>=4&&!x.co[i])});
+      const flat=x=>[4,5,6,7].every(i=>x.cp[i]>=4&&!x.co[i]);
+      by('Orient the top face',"Use Sune and U turns.",[...around("R U R' U R U2 R'"),...Uturns()],{key:x=>x.cp.join()+x.co.join(),test:x=>flat(x)&&x.co.every(v=>!v)});
+      by('Swap both layers','Half turns of the sides plus U and D.',['U',"U'",'U2','D',"D'",'D2','R2','F2'].map(n=>macro(parse(n,3))),{key:x=>x.cp.join()+x.co.join(),c:[0,1,2,3,4,5,6,7]});
+    }
+    return done();
+  }
   if(N===3){
     const solvedE=[];
     for(const p of CE){solvedE.push(p);step(`${own[0].toUpperCase()+own.slice(1)} cross: edge ${solvedE.length}`,`Bring one ${own} edge down so its side colour matches the centre next to it.`,all,{e:solvedE.slice()})}
@@ -437,10 +602,13 @@ function method(state,N,opt){
   const corners=x=>[0,1,2].every(i=>(x.cp[i+1]-x.cp[i]+4)%4===1);
   step('Place the last corners',"Corner swap: R' F R' B2 R F' R' B2 R2.",[...around("R' F R' B2 R F' R' B2 R2"),...Uturns()],{key:lastKey,test:x=>base(x)&&corners(x)});
   step('Finish',"Edge cycle: R U' R U R U R U' R' U' R2.",[...around("R U' R U R U R U' R' U' R2"),...Uturns()],{key:lastKey,test:x=>base(x)&&x.cp.every((v,i)=>v===i)&&(N===2||x.ep.every((v,i)=>v===i))});
+  return done();
+  function done(){
   /* map held-frame moves back to the cube as shown */
-  const moves=out.map(m=>({f:r[m.f*9+4],d:0,p:m.p}));
+  const moves=out.map(m=>({f:r[m.f*9+4],d:m.d,p:m.p}));
   const front=COLOR[state[r[2*9+4]*N*N+(N%2?(N*N-1)/2:0)]];
   return {moves,held:out,rot:[0,1,2,3,4,5].map(f=>r[f*9+4]),stages,hold:`Hold the cube with ${own} on the bottom${N%2?` and ${front} facing you`:''}.`};
+  }
 }
-G.Cube={FACES,NRM,COLOR,geo,solved,apply,applyAll,inverse,parse,simplify,moveName,scramble,solve,method,normalize,init,facelets};
+G.Cube={solve3,toCubie,FACES,NRM,COLOR,geo,solved,apply,applyAll,inverse,parse,simplify,moveName,scramble,solve,method,normalize,init,facelets};
 })(typeof self!=='undefined'?self:globalThis);
