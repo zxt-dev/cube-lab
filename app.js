@@ -27,7 +27,7 @@ const upload=(k,d)=>{gl.bindBuffer(gl.ARRAY_BUFFER,attr[k].b);gl.bufferData(gl.A
 function build(){
   const M=Z.build(state,Z.colors(),Z.kind==='toy'?foldT:Z.kind==='clock'?anim:undefined);
   upload(0,M.p);upload(1,M.n);upload(2,M.c);
-  mesh={count:M.p.length/3,quads:M.quads,tags:M.tags};flagged=undefined;dirty=false;
+  mesh={count:M.p.length/3,quads:M.quads,tags:M.tags,p:M.p};flagged=undefined;dirty=false;
 }
 function flag(){
   if(flagged===anim)return;flagged=anim;const turns=anim?Z.anim(anim.m,state):[];
@@ -125,7 +125,7 @@ function chooseTurn(qd,pt,dx,dy){
   for(const c of list){if(c.size<most*.12)continue;
     let k=(c.vx*dx+c.vy*dy)/c.size/len;if(c.t.half)k=Math.abs(k);
     /* a swipe across a face means the side layer, so spinning the face itself comes last */
-    const face=qd.n&&Math.abs(c.t.axis[0]*qd.n[0]+c.t.axis[1]*qd.n[1]+c.t.axis[2]*qd.n[2])>.9;
+    const face=!c.t.spin&&qd.n&&Math.abs(c.t.axis[0]*qd.n[0]+c.t.axis[1]*qd.n[1]+c.t.axis[2]*qd.n[2])>.9;
     const s=k-(face?.45:0)+(c.t.tip?.04:0)+.06*c.size/most;
     if(s>score){score=s;best=c.t}}
   return best&&best.m;
@@ -136,6 +136,7 @@ function turnBySwipe(qd,pt,dx,dy){
   if(Z.kind==='clock')return turnDial(qd.i,Math.abs(dx)>Math.abs(dy)?(dx>0?1:-1):(dy<0?1:-1));
   if(Z.kind==='cube'){const m=cubeTurn(qd,dx,dy);if(m)userMove(m);return}
   const m=chooseTurn(qd,pt,dx,dy);if(m===null||m===undefined)return;
+  if(m.s&&!Z.canSlice(state))return toast('A corner is in the way. Turn a layer first');
   if(!Z.can)toast(Z.name(m),900);userMove(m);
 }
 function cubeTurn(qd,dx,dy){
@@ -146,30 +147,33 @@ function cubeTurn(qd,dx,dy){
   const f=C.NRM.findIndex(v=>v.every((x,k)=>x===nf[k])),u=qd.q.reduce((s,v,k)=>s+v*nf[k],0),d=Math.max(0,Math.min(N-1,Math.round((N-1-u)/2)));
   return {f,d,p:1};
 }
-function tap(qd){
-  if(tab==='paint'){if(Z.kind==='cube'||Z.kind==='poly'){state[qd.i]=paint;dirty=true;version++;closePlayer();save();counts()}return}
-  if(Z.kind==='clock')turnDial(qd.i,clockDir);
-  else if(Z.kind==='snake'){const j=Math.max(0,qd.i-1);userMove({j,k:1})}
-}
-function stepToy(){
-  if(Z.id==='infinity'){foldGoal=(Math.ceil(foldGoal)+1)%64;if(!foldGoal)foldT=0}else foldGoal=(foldGoal+1)%3;
+/* a tap never turns anything: it only colours a sticker on the My cube tab */
+function tap(qd){if(tab==='paint'&&(Z.kind==='cube'||Z.kind==='poly')){state[qd.i]=paint;dirty=true;version++;closePlayer();save();counts()}}
+/* how far a finger must travel before it counts as a swipe */
+const SWIPE=36;
+const onPuzzle=(x,y)=>{const p=mesh.p;for(let i=0;i<p.length;i+=9){const t=[0,3,6].map(k=>xf([p[i+k],p[i+k+1],p[i+k+2]]));
+  const s=t.map((a,j)=>{const b=t[(j+1)%3];return (b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])});if(s.every(v=>v>=0)||s.every(v=>v<=0))if(s.some(v=>v!==0))return true}return false};
+function stepToy(forward){
+  if(Z.id==='infinity'){if(forward){foldGoal=(Math.ceil(foldGoal)+1)%64;if(!foldGoal)foldT=0}else foldGoal=Math.max(0,Math.ceil(foldGoal)-1)}
+  else foldGoal=forward?(foldGoal+1)%3:(foldGoal+2)%3;
 }
 let drag=null;const fingers=new Map();
 const at=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const [x,y]=at(e);fingers.set(e.pointerId,[x,y]);
   if(fingers.size>1){if(drag){drag.two=true;drag.used=true}return} /* two fingers always look around */
   const hit=anim||queue.length||Z.kind==='toy'?null:pick(x,y);
-  drag={x,y,lx:x,ly:y,hit,pt:hit&&touchPoint(hit,x,y),used:false,moved:false,two:false}};
+  drag={x,y,lx:x,ly:y,hit,pt:hit&&touchPoint(hit,x,y),toy:Z.kind==='toy'&&onPuzzle(x,y),used:false,moved:false,two:false}};
 cv.onpointermove=e=>{
   if(!drag||!fingers.has(e.pointerId))return;const [x,y]=at(e),old=fingers.get(e.pointerId);fingers.set(e.pointerId,[x,y]);
   if(drag.two){rotateView((x-old[0])/fingers.size,(y-old[1])/fingers.size);return}
   const dx=x-drag.x,dy=y-drag.y;if(Math.hypot(dx,dy)>10)drag.moved=true;
-  if(drag.hit&&tab!=='paint'){if(!drag.used&&Math.hypot(dx,dy)>22){drag.used=true;turnBySwipe(drag.hit,drag.pt,dx,dy)}}
+  if(drag.toy){if(!drag.used&&Math.hypot(dx,dy)>SWIPE){drag.used=true;stepToy(Math.abs(dx)>Math.abs(dy)?dx>0:dy<0)}}
+  else if(drag.hit&&tab!=='paint'){if(!drag.used&&Math.hypot(dx,dy)>SWIPE){drag.used=true;turnBySwipe(drag.hit,drag.pt,dx,dy)}}
   else if(drag.moved)rotateView(x-drag.lx,y-drag.ly);
   drag.lx=x;drag.ly=y;
 };
 cv.onpointerup=e=>{fingers.delete(e.pointerId);if(fingers.size||!drag)return;
-  if(!drag.moved&&!drag.two){if(Z.kind==='toy')stepToy();else if(drag.hit)tap(drag.hit)}drag=null};
+  if(!drag.moved&&!drag.two&&drag.hit)tap(drag.hit);drag=null};
 cv.onpointercancel=e=>{fingers.delete(e.pointerId);if(!fingers.size)drag=null};
 function userMove(m){
   if(Z.can){flush();if(!Z.can(state,m)){toast('Those blocks would collide. Try another joint or direction');return}}
@@ -236,8 +240,8 @@ function buildPad(){
   const cube=Z.kind==='cube';$('layerline').hidden=!cube||N<3;$('pad').innerHTML='';$('layer').innerHTML='';
   const button=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('pad').append(b)};
   for(const id of ['scramble','auto','hint','undo','redo'])$(id).hidden=Z.kind==='toy';
-  $('tab-play').querySelector('p.note').textContent=({toy:'Tap the puzzle to fold it. Drag to look all around.',clock:'Tap a dial, or swipe it up for + and down for −. Drag the background to look around.',
-    snake:'Swipe a block to twist it. Tap for one quarter turn. Drag the background to look around.'}[Z.kind]||'Swipe on the puzzle to turn a layer. Drag the background, or use two fingers, to look around.');
+  $('tab-play').querySelector('p.note').textContent=({toy:'Swipe across the puzzle to fold it: right or up goes forward, left or down goes back. Drag the background to look around.',clock:'Swipe a dial up or right for +, down or left for −. Drag the background to look around.',
+    snake:'Swipe a block to twist it. Drag the background to look around.'}[Z.kind]||'Swipe on the puzzle to turn a layer. Drag the background, or use two fingers, to look around.');
   if(Z.kind==='mod'){for(const d of [0,1])for(const p of [1,3])(d?[1,0,2]:[0,1,2,3,4,5]).forEach(f=>{const m={f:d?[4,3,2][[1,0,2].indexOf(f)]:f,d,p};button(Z.name(m),()=>userMove(m))})}
   else if(Z.kind==='clock'){const b=document.createElement('button'),label=()=>b.textContent=clockDir>0?'Turning: +':'Turning: −';label();b.className='span';b.onclick=()=>{clockDir=-clockDir;label()};$('pad').append(b);
     Extra.CLOCK_NAMES.forEach((n,i)=>button(n,()=>userMove({i,k:clockDir})));button('Flip over',()=>{orient=aboutY(orient,Math.PI);yaw+=Math.PI})}
@@ -273,7 +277,7 @@ function setPuzzle(v){
     'Choose any first colour. Moves in the steps are read with that colour on the bottom.');
 }
 const NOTES={kilominx:'A computer solve using three-piece cycles: correct but long.',clock:'Solves every dial in at most 14 turns.',
-  snake:'Solve straightens the snake one twist at a time. Tap a block to twist the joint after it.',infinity:'This is a folding toy, so there is nothing to solve. Use the buttons on the Play tab.'};
+  snake:'Solve straightens the snake one twist at a time. Swipe a block to twist it.',infinity:'This is a folding toy, so there is nothing to solve. Use the buttons on the Play tab.'};
 const option=(v,t)=>`<option value="${v}">${t}</option>`;
 $('puzzle').innerHTML='<optgroup label="Cubes">'+Array.from({length:20},(_,i)=>option(i+2,`${i+2}x${i+2}`)).join('')+'</optgroup><optgroup label="Shapes and more">'+Object.entries(PUZZLES.NAMES).map(([v,t])=>option(v,t)).join('')+'</optgroup>';
 $('puzzle').onchange=e=>setPuzzle(e.target.value);

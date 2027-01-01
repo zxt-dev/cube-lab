@@ -15,6 +15,7 @@ const T={'Scramble':'मिलाएँ नहीं, बिखेरें','Au
 'Trainer: all OLL and PLL cases':'ट्रेनर: सभी OLL और PLL','Random case':'कोई भी केस','Show the moves':'चालें दिखाएँ','Start timer':'टाइमर शुरू','Stop':'रोकें','Mark learned':'सीख लिया','Unmark learned':'निशान हटाएँ','Only cases I have not learned':'सिर्फ़ वे जो नहीं सीखे',
 'Fold':'मोड़ें','360° spin':'360° घुमाव','Back view':'पीछे का नज़ारा','Unfold':'वापस मोड़ें','Back to start':'शुरू पर लौटें','Flip over':'पलटें','Straighten':'सीधा करें','Split':'अलग करें','Two stars':'दो तारे','Cube':'क्यूब','Turning: +':'घुमाव: +','Turning: −':'घुमाव: −'};
 T.Scramble='स्क्रैम्बल';
+T['Swipe on the puzzle to turn a layer. Drag the background, or use two fingers, to look around.']='परत घुमाने के लिए क्यूब पर उंगली फेरें। चारों ओर देखने के लिए खाली जगह खींचें या दो उंगलियाँ इस्तेमाल करें।';
 document.documentElement.lang='hi';
 const one=n=>{const k=n.nodeValue.trim();if(Object.hasOwn(T,k))n.nodeValue=n.nodeValue.replace(k,T[k])};
 const walk=root=>{if(root.nodeType===3)return one(root);const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode()))one(n)};

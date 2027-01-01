@@ -77,6 +77,12 @@ function sq1(theme){
     anim:m=>{if(m.s)return [{axis:[1,0,0],angle:Math.PI,has:t=>t.x>0}];
       /* slot angles grow from +x toward +z, which is a negative turn about +y */
       return [{axis:[0,1,0],angle:-m.k*30*R,has:t=>t.l===m.l}]},
+    /* a swipe turns a layer to its next position that does not block the slice, or slices the right half */
+    turns:(qd,state)=>{const out=[],t=qd.t,still=[0,0,0];
+      if(t.l<2)for(const dir of [1,-1]){let k=dir;while(Math.abs(k)<12&&!S.canSlice(S.apply([...state],{l:t.l,k})))k+=dir;
+        out.push({m:{l:t.l,k},axis:[0,1,0],ang:-dir*30*R,pivot:still,spin:true})}
+      if(t.x>0)out.push({m:{s:1},axis:[1,0,0],ang:Math.PI,pivot:still,half:true,spin:true});
+      return out},
     build(state,pal){
       const M=mesher(),cols=pal.map(hex);
       const prism=(pts,y0,y1,tag,topCol,sides,isOuter=i=>i>0&&i<pts.length-1)=>{
@@ -85,8 +91,8 @@ function sq1(theme){
         pts.forEach((a,i)=>{const b=pts[(i+1)%pts.length],outer=isOuter(i);
           let n=unit([b[1]-a[1],0,a[0]-b[0]]);const mx=(a[0]+b[0])/2,mz=(a[1]+b[1])/2;if(n[0]*mx+n[2]*mz<0)n=mul(n,-1);
           const face=[at(a,y0),at(b,y0),at(b,y1),at(a,y1)];M.poly(face,n,BLACK,tag);
-          if(outer)M.poly(shrink(face,.05).map(v=>add(v,mul(n,.006))),n,cols[sides(i)],tag)});
-        for(const [face,n,c] of [[top,[0,1,0],topCol[0]],[bot,[0,-1,0],topCol[1]]])if(c!==null)M.poly(shrink(face,.06).map(v=>add(v,mul(n,.006))),n,cols[c],tag);
+          if(outer){M.poly(shrink(face,.05).map(v=>add(v,mul(n,.006))),n,cols[sides(i)],tag);M.quads.push({i:0,n,pts:face,t:tag})}});
+        for(const [face,n,c] of [[top,[0,1,0],topCol[0]],[bot,[0,-1,0],topCol[1]]])if(c!==null){M.poly(shrink(face,.06).map(v=>add(v,mul(n,.006))),n,cols[c],tag);M.quads.push({i:0,n,pts:face,t:tag})}
       };
       for(let l=0;l<2;l++){const b=l*12,done=new Set();
         for(let i=0;i<12;i++){const id=state[b+i];if(done.has(id))continue;done.add(id);
